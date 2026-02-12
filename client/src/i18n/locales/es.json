@@ -1,0 +1,39 @@
+{
+  "app": {
+    "title": "Plataforma de Donación de Sangre",
+    "tagline": "Conectando donantes con quienes lo necesitan"
+  },
+  "auth": {
+    "login": "Iniciar sesión",
+    "register": "Registrarse",
+    "email": "Correo electrónico",
+    "password": "Contraseña",
+    "firstName": "Nombre",
+    "lastName": "Apellido",
+    "logout": "Cerrar sesión"
+  },
+  "donor": {
+    "dashboard": "Panel del Donante",
+    "profile": "Perfil del Donante",
+    "bloodGroup": "Grupo Sanguíneo",
+    "available": "Disponible",
+    "unavailable": "No disponible",
+    "lastDonation": "Última Donación",
+    "donationHistory": "Historial de Donaciones"
+  },
+  "seeker": {
+    "dashboard": "Panel del Solicitante",
+    "createRequest": "Crear Solicitud de Sangre",
+    "urgency": "Nivel de Urgencia",
+    "unitsNeeded": "Unidades Necesarias",
+    "location": "Ubicación"
+  },
+  "common": {
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "submit": "Enviar",
+    "loading": "Cargando...",
+    "error": "Error",
+    "success": "Éxito"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "app": {
+    "title": "منصة التبرع بالدم",
+    "tagline": "ربط المتبرعين بالمحتاجين"
+  },
+  "auth": {
+    "login": "تسجيل الدخول",
+    "register": "التسجيل",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "firstName": "الاسم الأول",
+    "lastName": "اسم العائلة",
+    "logout": "تسجيل الخروج"
+  },
+  "donor": {
+    "dashboard": "لوحة المتبرع",
+    "profile": "ملف المتبرع",
+    "bloodGroup": "فصيلة الدم",
+    "available": "متاح",
+    "unavailable": "غير متاح",
+    "lastDonation": "آخر تبرع",
+    "donationHistory": "سجل التبرعات"
+  },
+  "seeker": {
+    "dashboard": "لوحة الطالب",
+    "createRequest": "إنشاء طلب دم",
+    "urgency": "مستوى الإلحاح",
+    "unitsNeeded": "الوحدات المطلوبة",
+    "location": "الموقع"
+  },
+  "common": {
+    "save": "حفظ",
+    "cancel": "إلغاء",
+    "submit": "إرسال",
+    "loading": "جاري التحميل...",
+    "error": "خطأ",
+    "success": "نجاح"
+  }
+}

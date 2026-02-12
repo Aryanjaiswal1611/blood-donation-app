@@ -1,0 +1,303 @@
+version: '3.8'
+
+# Horizontal Scaling Configuration for Blood Donation Platform
+# This configuration supports multiple API instances with load balancing
+
+services:
+  # MongoDB Database with Replica Set (Primary)
+  mongodb-primary:
+    image: mongo:7.0
+    container_name: blood-donation-mongodb-primary
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: blood_donation
+    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/etc/mongodb/keyfile"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_primary_data:/data/db
+      - ./scripts/mongodb-keyfile:/etc/mongodb/keyfile:ro
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MongoDB Secondary 1
+  mongodb-secondary1:
+    image: mongo:7.0
+    container_name: blood-donation-mongodb-secondary1
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/etc/mongodb/keyfile"]
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongodb_secondary1_data:/data/db
+      - ./scripts/mongodb-keyfile:/etc/mongodb/keyfile:ro
+    networks:
+      - blood-donation-network
+    depends_on:
+      - mongodb-primary
+
+  # MongoDB Secondary 2
+  mongodb-secondary2:
+    image: mongo:7.0
+    container_name: blood-donation-mongodb-secondary2
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+    command: ["--replSet", "rs0", "--bind_ip_all", "--keyFile", "/etc/mongodb/keyfile"]
+    ports:
+      - "27019:27017"
+    volumes:
+      - mongodb_secondary2_data:/data/db
+      - ./scripts/mongodb-keyfile:/etc/mongodb/keyfile:ro
+    networks:
+      - blood-donation-network
+    depends_on:
+      - mongodb-primary
+
+  # Redis Cluster - Master
+  redis-master:
+    image: redis:7-alpine
+    container_name: blood-donation-redis-master
+    restart: always
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --appendonly yes
+      --maxmemory 1gb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_master_data:/data
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cluster - Replica 1
+  redis-replica1:
+    image: redis:7-alpine
+    container_name: blood-donation-redis-replica1
+    restart: always
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --replicaof redis-master 6379
+      --masterauth ${REDIS_PASSWORD}
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_replica1_data:/data
+    networks:
+      - blood-donation-network
+    depends_on:
+      - redis-master
+
+  # API Instance 1
+  api-1:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: blood-donation-api-1
+    restart: always
+    depends_on:
+      - mongodb-primary
+      - redis-master
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      INSTANCE_ID: api-1
+      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb-primary:27017,mongodb-secondary1:27017,mongodb-secondary2:27017/blood_donation?authSource=admin&replicaSet=rs0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis-master:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      SESSION_SECRET: ${SESSION_SECRET}
+    ports:
+      - "5001:5000"
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # API Instance 2
+  api-2:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: blood-donation-api-2
+    restart: always
+    depends_on:
+      - mongodb-primary
+      - redis-master
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      INSTANCE_ID: api-2
+      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb-primary:27017,mongodb-secondary1:27017,mongodb-secondary2:27017/blood_donation?authSource=admin&replicaSet=rs0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis-master:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      SESSION_SECRET: ${SESSION_SECRET}
+    ports:
+      - "5002:5000"
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # API Instance 3
+  api-3:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: blood-donation-api-3
+    restart: always
+    depends_on:
+      - mongodb-primary
+      - redis-master
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      INSTANCE_ID: api-3
+      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb-primary:27017,mongodb-secondary1:27017,mongodb-secondary2:27017/blood_donation?authSource=admin&replicaSet=rs0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis-master:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      SESSION_SECRET: ${SESSION_SECRET}
+    ports:
+      - "5003:5000"
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Client Instance 1
+  client-1:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${API_URL}
+        VITE_WS_URL: ${API_URL}
+    container_name: blood-donation-client-1
+    restart: always
+    ports:
+      - "8081:8080"
+    networks:
+      - blood-donation-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # Client Instance 2
+  client-2:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${API_URL}
+        VITE_WS_URL: ${API_URL}
+    container_name: blood-donation-client-2
+    restart: always
+    ports:
+      - "8082:8080"
+    networks:
+      - blood-donation-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # Nginx Load Balancer
+  nginx:
+    image: nginx:alpine
+    container_name: blood-donation-nginx-lb
+    restart: always
+    depends_on:
+      - api-1
+      - api-2
+      - api-3
+      - client-1
+      - client-2
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.scale.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - nginx_cache:/var/cache/nginx
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  blood-donation-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.21.0.0/16
+
+volumes:
+  mongodb_primary_data:
+  mongodb_secondary1_data:
+  mongodb_secondary2_data:
+  redis_master_data:
+  redis_replica1_data:
+  nginx_cache:

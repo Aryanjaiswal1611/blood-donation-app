@@ -1,0 +1,64 @@
+version: '3.8'
+
+# Blue Environment Configuration
+# This represents the currently active production environment
+
+services:
+  # API Blue Instance
+  api-blue:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: blood-donation-api-blue
+    restart: always
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      INSTANCE_ID: api-blue
+      DEPLOYMENT_COLOR: blue
+      MONGODB_URI: ${MONGODB_URI}
+      REDIS_URL: ${REDIS_URL}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+    ports:
+      - "5000:5000"
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "deployment.color=blue"
+      - "deployment.version=${DEPLOYMENT_VERSION:-latest}"
+
+  # Client Blue Instance
+  client-blue:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${API_URL}
+        VITE_WS_URL: ${API_URL}
+    container_name: blood-donation-client-blue
+    restart: always
+    environment:
+      DEPLOYMENT_COLOR: blue
+    ports:
+      - "8080:8080"
+    networks:
+      - blood-donation-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "deployment.color=blue"
+      - "deployment.version=${DEPLOYMENT_VERSION:-latest}"
+
+networks:
+  blood-donation-network:
+    external: true

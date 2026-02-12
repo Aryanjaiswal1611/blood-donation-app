@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+. "$(dirname -- "$0")/_/husky.sh"
+
+echo "🚀 Running pre-push checks..."
+
+# Run full test suite with coverage
+echo "🧪 Running full test suite..."
+npm test || {
+  echo "❌ Tests failed. Cannot push."
+  exit 1
+}
+
+# Check for security vulnerabilities
+echo "🔒 Checking for security vulnerabilities..."
+npm audit --audit-level=high || {
+  echo "⚠️  High severity vulnerabilities found. Please review and fix."
+  echo "Run 'npm audit fix' to attempt automatic fixes."
+  exit 1
+}
+
+# Build check
+echo "🏗️  Verifying build..."
+npm run build || {
+  echo "❌ Build failed. Cannot push."
+  exit 1
+}
+
+echo "✅ All pre-push checks passed!"

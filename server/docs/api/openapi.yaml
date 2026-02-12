@@ -1,0 +1,1209 @@
+openapi: 3.0.3
+info:
+  title: Blood Donation Platform API
+  description: |
+    A comprehensive healthcare technology platform connecting blood donors with seekers through intelligent matching, real-time communication, and AI-powered assistance.
+    
+    ## Features
+    - Secure authentication with JWT and OAuth
+    - AI-powered donor-seeker matching
+    - Real-time chat communication
+    - Location-based services
+    - Push notifications and email alerts
+    - Administrative management tools
+    
+    ## Security
+    All endpoints (except authentication) require a valid JWT token in the Authorization header:
+    ```
+    Authorization: Bearer <your_access_token>
+    ```
+  version: 1.0.0
+  contact:
+    name: Blood Donation Platform Support
+    email: support@blooddonation.example.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:5000/api
+    description: Development server
+  - url: https://staging.blooddonation.example.com/api
+    description: Staging server
+  - url: https://api.blooddonation.example.com/api
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User authentication and authorization
+  - name: Donor Profile
+    description: Donor profile management and donation history
+  - name: Seeker Profile
+    description: Seeker profile and request management
+  - name: Blood Requests
+    description: Blood request creation and matching
+  - name: Chat
+    description: Real-time messaging between donors and seekers
+  - name: Notifications
+    description: Push notifications and email alerts
+  - name: Admin
+    description: Administrative management and moderation
+  - name: Analytics
+    description: Platform analytics and reporting
+  - name: Health
+    description: System health and monitoring
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token obtained from login or registration
+
+  schemas:
+    User:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: "507f1f77bcf86cd799439011"
+        email:
+          type: string
+          format: email
+          example: "john.doe@example.com"
+        firstName:
+          type: string
+          example: "John"
+        lastName:
+          type: string
+          example: "Doe"
+        role:
+          type: string
+          enum: [donor, seeker, admin]
+          example: "donor"
+        isVerified:
+          type: boolean
+          example: false
+        isActive:
+          type: boolean
+          example: true
+        location:
+          $ref: '#/components/schemas/Location'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Location:
+      type: object
+      properties:
+        city:
+          type: string
+          example: "San Francisco"
+        state:
+          type: string
+          example: "California"
+        country:
+          type: string
+          example: "USA"
+        coordinates:
+          type: array
+          items:
+            type: number
+          minItems: 2
+          maxItems: 2
+          example: [-122.4194, 37.7749]
+          description: "[longitude, latitude]"
+
+    DonorProfile:
+      type: object
+      properties:
+        _id:
+          type: string
+        userId:
+          type: string
+        bloodGroup:
+          type: string
+          enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+          example: "O+"
+        lastDonationDate:
+          type: string
+          format: date-time
+          nullable: true
+        isAvailable:
+          type: boolean
+          example: true
+        donationCount:
+          type: number
+          example: 5
+        trustScore:
+          type: number
+          minimum: 0
+          maximum: 100
+          example: 75
+        preferences:
+          type: object
+          properties:
+            maxDistance:
+              type: number
+              example: 25
+            emergencyOnly:
+              type: boolean
+              example: false
+            preferredTimes:
+              type: array
+              items:
+                type: string
+                enum: [morning, afternoon, evening, night, anytime]
+
+    BloodRequest:
+      type: object
+      properties:
+        _id:
+          type: string
+        seekerId:
+          type: string
+        bloodGroup:
+          type: string
+          enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        urgencyLevel:
+          type: string
+          enum: [low, medium, high, emergency]
+        unitsNeeded:
+          type: number
+          minimum: 1
+        location:
+          type: object
+          properties:
+            hospital:
+              type: string
+            address:
+              type: string
+            city:
+              type: string
+            coordinates:
+              type: array
+              items:
+                type: number
+        patientInfo:
+          type: object
+          properties:
+            age:
+              type: number
+            gender:
+              type: string
+            condition:
+              type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, fulfilled, cancelled, expired]
+        createdAt:
+          type: string
+          format: date-time
+
+    ChatRoom:
+      type: object
+      properties:
+        _id:
+          type: string
+        requestId:
+          type: string
+        donorId:
+          type: string
+        seekerId:
+          type: string
+        status:
+          type: string
+          enum: [active, archived, blocked]
+        lastActivity:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    Message:
+      type: object
+      properties:
+        _id:
+          type: string
+        roomId:
+          type: string
+        senderId:
+          type: string
+        content:
+          type: string
+          description: "Decrypted message content"
+        messageType:
+          type: string
+          enum: [text, system, request_update]
+        isRead:
+          type: boolean
+        timestamp:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: "Error message"
+        details:
+          type: array
+          items:
+            type: string
+
+    Success:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          type: object
+
+paths:
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Create a new user account with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+                - firstName
+                - lastName
+                - role
+                - location
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                firstName:
+                  type: string
+                lastName:
+                  type: string
+                role:
+                  type: string
+                  enum: [donor, seeker]
+                bloodGroup:
+                  type: string
+                  enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+                  description: "Required if role is donor"
+                location:
+                  $ref: '#/components/schemas/Location'
+            example:
+              email: "john.doe@example.com"
+              password: "SecurePass123!"
+              firstName: "John"
+              lastName: "Doe"
+              role: "donor"
+              bloodGroup: "O+"
+              location:
+                city: "San Francisco"
+                state: "California"
+                country: "USA"
+                coordinates: [-122.4194, 37.7749]
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/User'
+                      accessToken:
+                        type: string
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login user
+      description: Authenticate user with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+            example:
+              email: "john.doe@example.com"
+              password: "SecurePass123!"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/User'
+                      accessToken:
+                        type: string
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token
+      description: Get a new access token using refresh token from cookie
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout user
+      description: Invalidate refresh token and clear cookies
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/profile:
+    get:
+      tags:
+        - Authentication
+      summary: Get current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/User'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Authentication
+      summary: Update user profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName:
+                  type: string
+                lastName:
+                  type: string
+                location:
+                  $ref: '#/components/schemas/Location'
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /donors/profile:
+    post:
+      tags:
+        - Donor Profile
+      summary: Create donor profile
+      description: Create a new donor profile with blood group and preferences
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - bloodGroup
+              properties:
+                bloodGroup:
+                  type: string
+                  enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+                maxDistance:
+                  type: number
+                  minimum: 1
+                  maximum: 100
+                emergencyOnly:
+                  type: boolean
+                preferredTimes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [morning, afternoon, evening, night, anytime]
+            example:
+              bloodGroup: "O+"
+              maxDistance: 25
+              emergencyOnly: false
+              preferredTimes: ["morning", "evening"]
+      responses:
+        '201':
+          description: Donor profile created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/DonorProfile'
+        '400':
+          description: Invalid input or profile already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    get:
+      tags:
+        - Donor Profile
+      summary: Get donor profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Donor profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DonorProfile'
+        '404':
+          description: Donor profile not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Donor Profile
+      summary: Update donor profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bloodGroup:
+                  type: string
+                  enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+                isAvailable:
+                  type: boolean
+                maxDistance:
+                  type: number
+                emergencyOnly:
+                  type: boolean
+                preferredTimes:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+
+  /donors/availability:
+    put:
+      tags:
+        - Donor Profile
+      summary: Set donor availability
+      description: Update donor availability status for matching
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - isAvailable
+              properties:
+                isAvailable:
+                  type: boolean
+            example:
+              isAvailable: true
+      responses:
+        '200':
+          description: Availability updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+
+  /donors/donation:
+    post:
+      tags:
+        - Donor Profile
+      summary: Record a donation
+      description: Record a completed blood donation and update cooldown period
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - date
+                - location
+                - bloodType
+                - unitsCollected
+              properties:
+                date:
+                  type: string
+                  format: date-time
+                location:
+                  type: string
+                bloodType:
+                  type: string
+                  enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+                unitsCollected:
+                  type: number
+                  minimum: 1
+                  maximum: 10
+                notes:
+                  type: string
+            example:
+              date: "2024-01-15T10:30:00Z"
+              location: "City Blood Bank"
+              bloodType: "O+"
+              unitsCollected: 1
+              notes: "Routine donation"
+      responses:
+        '201':
+          description: Donation recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+
+  /donors/history:
+    get:
+      tags:
+        - Donor Profile
+      summary: Get donation history
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Donation history retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: object
+
+  /requests:
+    post:
+      tags:
+        - Blood Requests
+      summary: Create blood request
+      description: Create a new blood request with matching and notifications
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - bloodGroup
+                - urgencyLevel
+                - unitsNeeded
+                - location
+              properties:
+                bloodGroup:
+                  type: string
+                  enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+                urgencyLevel:
+                  type: string
+                  enum: [low, medium, high, emergency]
+                unitsNeeded:
+                  type: number
+                  minimum: 1
+                location:
+                  type: object
+                  required:
+                    - hospital
+                    - address
+                    - city
+                    - coordinates
+                  properties:
+                    hospital:
+                      type: string
+                    address:
+                      type: string
+                    city:
+                      type: string
+                    coordinates:
+                      type: array
+                      items:
+                        type: number
+                patientInfo:
+                  type: object
+                  properties:
+                    age:
+                      type: number
+                    gender:
+                      type: string
+                    condition:
+                      type: string
+                description:
+                  type: string
+            example:
+              bloodGroup: "O+"
+              urgencyLevel: "high"
+              unitsNeeded: 2
+              location:
+                hospital: "City General Hospital"
+                address: "123 Main St"
+                city: "San Francisco"
+                coordinates: [-122.4194, 37.7749]
+              patientInfo:
+                age: 45
+                gender: "male"
+                condition: "Surgery preparation"
+              description: "Urgent need for O+ blood for scheduled surgery"
+      responses:
+        '201':
+          description: Blood request created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/BloodRequest'
+
+    get:
+      tags:
+        - Blood Requests
+      summary: Get blood requests
+      description: Get paginated list of blood requests with filters
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: bloodGroup
+          in: query
+          schema:
+            type: string
+            enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        - name: urgencyLevel
+          in: query
+          schema:
+            type: string
+            enum: [low, medium, high, emergency]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, fulfilled, cancelled, expired]
+        - name: maxDistance
+          in: query
+          schema:
+            type: number
+        - name: limit
+          in: query
+          schema:
+            type: number
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: number
+            default: 0
+      responses:
+        '200':
+          description: Blood requests retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      requests:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/BloodRequest'
+                      pagination:
+                        type: object
+
+  /requests/{requestId}/matches:
+    get:
+      tags:
+        - Blood Requests
+      summary: Find matching donors
+      description: Get ranked list of compatible donors for a blood request
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: maxDistance
+          in: query
+          schema:
+            type: number
+            default: 50
+      responses:
+        '200':
+          description: Matching donors found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        donor:
+                          $ref: '#/components/schemas/DonorProfile'
+                        distance:
+                          type: number
+                        trustScore:
+                          type: number
+                        compatibilityScore:
+                          type: number
+
+  /requests/{requestId}/contact-donor:
+    post:
+      tags:
+        - Blood Requests
+      summary: Contact a donor
+      description: Send request to donor and enable chat communication
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - donorId
+              properties:
+                donorId:
+                  type: string
+      responses:
+        '200':
+          description: Donor contacted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+
+  /chat/rooms:
+    post:
+      tags:
+        - Chat
+      summary: Create chat room
+      description: Create a new chat room for donor-seeker communication
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - requestId
+                - donorId
+              properties:
+                requestId:
+                  type: string
+                donorId:
+                  type: string
+      responses:
+        '201':
+          description: Chat room created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      chatRoom:
+                        $ref: '#/components/schemas/ChatRoom'
+
+    get:
+      tags:
+        - Chat
+      summary: Get user chat rooms
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, archived, all]
+            default: active
+      responses:
+        '200':
+          description: Chat rooms retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      chatRooms:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ChatRoom'
+                      count:
+                        type: number
+
+  /chat/rooms/{roomId}/messages:
+    get:
+      tags:
+        - Chat
+      summary: Get message history
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: number
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: number
+            default: 0
+      responses:
+        '200':
+          description: Message history retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      messages:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Message'
+                      pagination:
+                        type: object
+
+    post:
+      tags:
+        - Chat
+      summary: Send message
+      description: Send an encrypted message in a chat room
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                messageType:
+                  type: string
+                  enum: [text, system, request_update]
+                  default: text
+      responses:
+        '201':
+          description: Message sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        $ref: '#/components/schemas/Message'
+
+  /admin/dashboard:
+    get:
+      tags:
+        - Admin
+      summary: Get admin dashboard
+      description: Get comprehensive dashboard statistics and metrics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Dashboard data retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      userStats:
+                        type: object
+                      requestStats:
+                        type: object
+                      systemHealth:
+                        type: object
+
+  /admin/users/{id}/verify:
+    put:
+      tags:
+        - Admin
+      summary: Verify user profile
+      description: Verify a user profile and increase trust score
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: User verified successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Check system health and service status
+      responses:
+        '200':
+          description: System is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+                  timestamp:
+                    type: string
+                    format: date-time
+                  services:
+                    type: object
+                    properties:
+                      database:
+                        type: string
+                      redis:
+                        type: string
+                      websocket:
+                        type: string

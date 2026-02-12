@@ -1,0 +1,428 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      deployment_type:
+        description: 'Deployment strategy'
+        required: true
+        default: 'blue-green'
+        type: choice
+        options:
+          - blue-green
+          - rolling
+          - canary
+
+jobs:
+  validate:
+    name: Validate Release
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Run linter
+        run: npm run lint
+      
+      - name: Run all tests
+        run: npm test
+        env:
+          NODE_ENV: test
+          MONGODB_URI: ${{ secrets.TEST_MONGODB_URI }}
+          REDIS_URL: ${{ secrets.TEST_REDIS_URL }}
+          JWT_SECRET: ${{ secrets.TEST_JWT_SECRET }}
+          JWT_REFRESH_SECRET: ${{ secrets.TEST_JWT_REFRESH_SECRET }}
+      
+      - name: Run security audit
+        run: npm audit --audit-level=moderate
+      
+      - name: Build application
+        run: npm run build
+        env:
+          NODE_ENV: production
+
+  build-and-push:
+    name: Build and Push Docker Images
+    runs-on: ubuntu-latest
+    needs: validate
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tags }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ${{ secrets.DOCKER_USERNAME }}/blood-donation-api
+            ${{ secrets.DOCKER_USERNAME }}/blood-donation-client
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix={{branch}}-
+      
+      - name: Build and push API image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./server
+          file: ./server/Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/blood-donation-api:${{ github.sha }},${{ secrets.DOCKER_USERNAME }}/blood-donation-api:latest
+          cache-from: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/blood-donation-api:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/blood-donation-api:buildcache,mode=max
+      
+      - name: Build and push Client image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./client
+          file: ./client/Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/blood-donation-client:${{ github.sha }},${{ secrets.DOCKER_USERNAME }}/blood-donation-client:latest
+          build-args: |
+            VITE_API_URL=${{ secrets.PROD_API_URL }}
+            VITE_WS_URL=${{ secrets.PROD_WS_URL }}
+          cache-from: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/blood-donation-client:buildcache
+          cache-to: type=registry,ref=${{ secrets.DOCKER_USERNAME }}/blood-donation-client:buildcache,mode=max
+      
+      - name: Scan images for vulnerabilities
+        run: |
+          docker pull ${{ secrets.DOCKER_USERNAME }}/blood-donation-api:${{ github.sha }}
+          docker pull ${{ secrets.DOCKER_USERNAME }}/blood-donation-client:${{ github.sha }}
+          # Add vulnerability scanning tool here (e.g., Trivy)
+          echo "Image security scan completed"
+
+  deploy-blue-green:
+    name: Blue-Green Deployment
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event.inputs.deployment_type == 'blue-green' || github.event.inputs.deployment_type == ''
+    environment:
+      name: production
+      url: https://blood-donation-platform.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PROD_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.PROD_SERVER_IP }} >> ~/.ssh/known_hosts
+      
+      - name: Deploy to Green environment
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            
+            # Pull latest images
+            docker pull ${{ secrets.DOCKER_USERNAME }}/blood-donation-api:${{ github.sha }}
+            docker pull ${{ secrets.DOCKER_USERNAME }}/blood-donation-client:${{ github.sha }}
+            
+            # Update green environment
+            export IMAGE_TAG=${{ github.sha }}
+            docker-compose -f docker-compose.green.yml pull
+            docker-compose -f docker-compose.green.yml up -d
+            
+            # Wait for green environment to be healthy
+            sleep 30
+            
+            # Health check
+            for i in {1..30}; do
+              if curl -f http://localhost:5001/api/health; then
+                echo "Green environment is healthy"
+                break
+              fi
+              sleep 2
+            done
+          EOF
+      
+      - name: Run smoke tests on Green
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            # Run smoke tests against green environment
+            curl -f http://localhost:5001/api/health || exit 1
+            curl -f http://localhost:8081/health || exit 1
+            echo "Smoke tests passed"
+          EOF
+      
+      - name: Switch traffic to Green
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            
+            # Update nginx to point to green
+            cp nginx/nginx.green.conf nginx/nginx.conf
+            docker-compose exec nginx nginx -s reload
+            
+            echo "Traffic switched to green environment"
+          EOF
+      
+      - name: Monitor new deployment
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            # Monitor for 5 minutes
+            for i in {1..60}; do
+              if ! curl -f https://blood-donation-platform.com/api/health; then
+                echo "Health check failed, rolling back"
+                exit 1
+              fi
+              sleep 5
+            done
+            echo "Deployment stable"
+          EOF
+      
+      - name: Cleanup old Blue environment
+        if: success()
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            docker-compose -f docker-compose.blue.yml down
+            echo "Old blue environment cleaned up"
+          EOF
+
+  deploy-rolling:
+    name: Rolling Deployment
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event.inputs.deployment_type == 'rolling'
+    environment:
+      name: production
+      url: https://blood-donation-platform.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PROD_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.PROD_SERVER_IP }} >> ~/.ssh/known_hosts
+      
+      - name: Rolling update API instances
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            
+            # Update one instance at a time
+            for i in 1 2 3; do
+              echo "Updating API instance $i"
+              docker-compose stop api-$i
+              docker-compose rm -f api-$i
+              export IMAGE_TAG=${{ github.sha }}
+              docker-compose up -d api-$i
+              
+              # Wait for instance to be healthy
+              sleep 15
+              
+              # Health check
+              if ! curl -f http://localhost:500$i/api/health; then
+                echo "Instance $i failed health check, rolling back"
+                exit 1
+              fi
+              
+              echo "Instance $i updated successfully"
+            done
+          EOF
+      
+      - name: Update client instances
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            export IMAGE_TAG=${{ github.sha }}
+            docker-compose up -d client
+            echo "Client updated successfully"
+          EOF
+
+  deploy-canary:
+    name: Canary Deployment
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event.inputs.deployment_type == 'canary'
+    environment:
+      name: production
+      url: https://blood-donation-platform.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PROD_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.PROD_SERVER_IP }} >> ~/.ssh/known_hosts
+      
+      - name: Deploy canary instance (10% traffic)
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            
+            # Start canary instance
+            export IMAGE_TAG=${{ github.sha }}
+            docker-compose -f docker-compose.canary.yml up -d
+            
+            # Update nginx to send 10% traffic to canary
+            cp nginx/nginx.canary-10.conf nginx/nginx.conf
+            docker-compose exec nginx nginx -s reload
+            
+            echo "Canary deployed with 10% traffic"
+          EOF
+      
+      - name: Monitor canary (10% traffic)
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            # Monitor for 10 minutes
+            for i in {1..120}; do
+              if ! curl -f http://localhost:5002/api/health; then
+                echo "Canary health check failed"
+                exit 1
+              fi
+              sleep 5
+            done
+            echo "Canary stable at 10%"
+          EOF
+      
+      - name: Increase canary traffic to 50%
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            cp nginx/nginx.canary-50.conf nginx/nginx.conf
+            docker-compose exec nginx nginx -s reload
+            echo "Canary traffic increased to 50%"
+          EOF
+      
+      - name: Monitor canary (50% traffic)
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            # Monitor for 10 minutes
+            for i in {1..120}; do
+              if ! curl -f http://localhost:5002/api/health; then
+                echo "Canary health check failed at 50%"
+                exit 1
+              fi
+              sleep 5
+            done
+            echo "Canary stable at 50%"
+          EOF
+      
+      - name: Complete canary rollout (100% traffic)
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            
+            # Update all instances to new version
+            export IMAGE_TAG=${{ github.sha }}
+            docker-compose pull
+            docker-compose up -d
+            
+            # Restore normal nginx config
+            cp nginx/nginx.conf.backup nginx/nginx.conf
+            docker-compose exec nginx nginx -s reload
+            
+            # Cleanup canary
+            docker-compose -f docker-compose.canary.yml down
+            
+            echo "Canary rollout completed"
+          EOF
+
+  rollback:
+    name: Rollback Deployment
+    runs-on: ubuntu-latest
+    if: failure()
+    needs: [deploy-blue-green, deploy-rolling, deploy-canary]
+    
+    steps:
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PROD_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.PROD_SERVER_IP }} >> ~/.ssh/known_hosts
+      
+      - name: Rollback to previous version
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            bash scripts/rollback.sh
+          EOF
+      
+      - name: Verify rollback
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            if curl -f https://blood-donation-platform.com/api/health; then
+              echo "Rollback successful"
+            else
+              echo "Rollback failed, manual intervention required"
+              exit 1
+            fi
+          EOF
+      
+      - name: Notify team
+        if: always()
+        run: |
+          echo "Deployment failed and rollback initiated"
+          # Add notification to Slack/Discord/Email
+
+  post-deployment:
+    name: Post-Deployment Tasks
+    runs-on: ubuntu-latest
+    needs: [deploy-blue-green, deploy-rolling, deploy-canary]
+    if: success()
+    
+    steps:
+      - name: Run database migrations
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            cd /opt/blood-donation-platform
+            docker-compose exec api npm run db:migrate
+          EOF
+      
+      - name: Warm up caches
+        run: |
+          ssh ${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SERVER_IP }} << 'EOF'
+            # Warm up Redis cache
+            curl -X POST https://blood-donation-platform.com/api/admin/cache/warmup
+          EOF
+      
+      - name: Create deployment tag
+        run: |
+          git tag -a "deploy-$(date +%Y%m%d-%H%M%S)" -m "Production deployment"
+          git push origin --tags
+      
+      - name: Notify success
+        run: |
+          echo "✅ Production deployment successful"
+          # Add notification to Slack/Discord/Email

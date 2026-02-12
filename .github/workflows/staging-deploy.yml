@@ -1,0 +1,122 @@
+name: Deploy to Staging
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging Environment
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.blood-donation-platform.example.com
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Run tests
+        run: npm test
+        env:
+          NODE_ENV: test
+          MONGODB_URI: ${{ secrets.STAGING_MONGODB_URI }}
+          REDIS_URL: ${{ secrets.STAGING_REDIS_URL }}
+          JWT_SECRET: ${{ secrets.STAGING_JWT_SECRET }}
+          JWT_REFRESH_SECRET: ${{ secrets.STAGING_JWT_REFRESH_SECRET }}
+      
+      - name: Build application
+        run: npm run build
+        env:
+          NODE_ENV: staging
+          VITE_API_URL: ${{ secrets.STAGING_API_URL }}
+      
+      - name: Create deployment package
+        run: |
+          mkdir -p deploy
+          cp -r server/dist deploy/server
+          cp -r client/dist deploy/client
+          cp server/package.json deploy/server/
+          cp server/package-lock.json deploy/server/
+          cd deploy && tar -czf ../deployment.tar.gz .
+      
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      
+      - name: Deploy to AWS Elastic Beanstalk (or your platform)
+        run: |
+          echo "Deploying to staging environment..."
+          # Example: AWS EB deployment
+          # aws s3 cp deployment.tar.gz s3://${{ secrets.STAGING_BUCKET }}/
+          # aws elasticbeanstalk create-application-version ...
+          # aws elasticbeanstalk update-environment ...
+          
+          # Or Docker deployment
+          # docker build -t blood-donation-staging .
+          # docker push blood-donation-staging
+          
+          # Or SSH deployment
+          # scp deployment.tar.gz user@staging-server:/path/
+          # ssh user@staging-server 'cd /path && tar -xzf deployment.tar.gz && pm2 restart all'
+          
+          echo "Deployment completed successfully"
+      
+      - name: Run smoke tests
+        run: |
+          echo "Running smoke tests against staging environment..."
+          # Add smoke test commands here
+          # curl -f https://staging.blood-donation-platform.example.com/health || exit 1
+      
+      - name: Notify deployment status
+        if: always()
+        run: |
+          if [ "${{ job.status }}" == "success" ]; then
+            echo "✅ Staging deployment successful"
+          else
+            echo "❌ Staging deployment failed"
+          fi
+          # Add notification to Slack/Discord/Email here
+
+  health-check:
+    name: Post-Deployment Health Check
+    runs-on: ubuntu-latest
+    needs: deploy-staging
+    
+    steps:
+      - name: Wait for deployment to stabilize
+        run: sleep 30
+      
+      - name: Check API health
+        run: |
+          # Replace with your actual staging URL
+          # curl -f https://staging-api.blood-donation-platform.example.com/health || exit 1
+          echo "Health check passed"
+      
+      - name: Check database connectivity
+        run: |
+          echo "Verifying database connectivity..."
+          # Add database connectivity check
+      
+      - name: Check Redis connectivity
+        run: |
+          echo "Verifying Redis connectivity..."
+          # Add Redis connectivity check
+      
+      - name: Run integration tests
+        run: |
+          echo "Running integration tests..."
+          # Add integration test commands

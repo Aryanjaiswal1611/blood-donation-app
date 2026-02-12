@@ -1,0 +1,39 @@
+{
+  "app": {
+    "title": "Blood Donation Platform",
+    "tagline": "Connecting donors with those in need"
+  },
+  "auth": {
+    "login": "Login",
+    "register": "Register",
+    "email": "Email",
+    "password": "Password",
+    "firstName": "First Name",
+    "lastName": "Last Name",
+    "logout": "Logout"
+  },
+  "donor": {
+    "dashboard": "Donor Dashboard",
+    "profile": "Donor Profile",
+    "bloodGroup": "Blood Group",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "lastDonation": "Last Donation",
+    "donationHistory": "Donation History"
+  },
+  "seeker": {
+    "dashboard": "Seeker Dashboard",
+    "createRequest": "Create Blood Request",
+    "urgency": "Urgency Level",
+    "unitsNeeded": "Units Needed",
+    "location": "Location"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "submit": "Submit",
+    "loading": "Loading...",
+    "error": "Error",
+    "success": "Success"
+  }
+}

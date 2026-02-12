@@ -1,0 +1,30 @@
+{
+  "name": "blood-donation-platform",
+  "version": "1.0.0",
+  "description": "A secure healthcare technology system that connects blood donors with blood seekers",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "npm run dev --workspace=server",
+    "dev:client": "npm run dev --workspace=client",
+    "build": "npm run build --workspace=server && npm run build --workspace=client",
+    "test": "npm run test --workspace=server && npm run test --workspace=client",
+    "test:coverage": "npm run test:coverage --workspace=server && npm run test:coverage --workspace=client",
+    "lint": "npm run lint --workspace=server && npm run lint --workspace=client",
+    "format": "npm run format --workspace=server && npm run format --workspace=client",
+    "prepare": "husky install",
+    "security:check": "npm audit --audit-level=moderate"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "husky": "^8.0.3"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  }
+}
